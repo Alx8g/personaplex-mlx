@@ -108,6 +108,13 @@ def is_pytorch_weights(file: str) -> bool:
     return any(k.endswith("in_proj_weight") for k in keys)
 
 
+def _quantize_no_embeddings(model, bits, group_size):
+    # Pre-converted community checkpoints keep embeddings in bf16; embedding
+    # lookups gain nothing from quantization, so exclude them.
+    nn.quantize(model, bits=bits, group_size=group_size,
+                class_predicate=lambda p, m: hasattr(m, "to_quantized") and not isinstance(m, nn.Embedding))
+
+
 def load_lm_weights(
     model: models.Lm,
     lm_config: models.LmConfig,
@@ -118,7 +125,7 @@ def load_lm_weights(
     has_prequantized = f".q{quantized}." in file_name if quantized in (4, 8) else False
     if has_prequantized:
         group_size = 32 if quantized == 4 else 64
-        nn.quantize(model, bits=quantized, group_size=group_size)
+        _quantize_no_embeddings(model, quantized, group_size)
 
     if is_pytorch_weights(model_file):
         model.load_pytorch_weights(model_file, lm_config, strict=True)
@@ -127,7 +134,7 @@ def load_lm_weights(
 
     if quantized in (4, 8) and not has_prequantized:
         group_size = 32 if quantized == 4 else 64
-        nn.quantize(model, bits=quantized, group_size=group_size)
+        _quantize_no_embeddings(model, quantized, group_size)
 
 
 def get_voice_prompt_dir(voice_prompt_dir: str | None, hf_repo: str) -> str:
